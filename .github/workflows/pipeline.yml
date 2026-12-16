@@ -1,0 +1,67 @@
+name: pipeline
+
+# Runs the full pipeline on the real dataset and commits results/ back to main.
+# Loop guards: results/ is not in the paths filter, the job skips commits pushed by the
+# bot, and pushes made with GITHUB_TOKEN do not start new workflow runs anyway.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "configs/**"
+      - "pyproject.toml"
+      - ".github/workflows/pipeline.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pipeline
+  cancel-in-progress: false
+
+jobs:
+  run:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Cache raw data
+        uses: actions/cache@v4
+        with:
+          path: data/raw
+          key: online-retail-ii-v1
+
+      - name: Install
+        run: pip install -e ".[dev,parquet]"
+
+      - name: Run pipeline
+        run: dfi run
+
+      - name: Upload results
+        uses: actions/upload-artifact@v4
+        with:
+          name: results
+          path: results/
+
+      - name: Commit results
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add results/
+          if git diff --cached --quiet; then
+            echo "Results unchanged, nothing to commit"
+            exit 0
+          fi
+          git commit -m "Update pipeline results [skip ci]"
+          git pull --rebase origin main
+          git push origin HEAD:main
