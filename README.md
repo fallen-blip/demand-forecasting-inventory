@@ -187,7 +187,50 @@ uploads `results/` as an artifact and commits it back to the repository.
 
 ## Results
 
-Results are filled in by the pipeline run.
+From the pipeline run on the real data (16 December 2026): 500 SKUs covering 58% of units sold, 28 evaluation
+origins with a 4-week horizon (target weeks 2 May to 7 November 2011), lead time 2 weeks.
+
+**Accuracy.** The global LightGBM model is the most accurate overall, but the simple methods are close behind.
+
+| model | WAPE | MASE | bias |
+|---|---:|---:|---:|
+| LightGBM (global) | 0.629 | 0.655 | -8.3% |
+| best model per class | 0.648 | 0.667 | -7.2% |
+| SES | 0.649 | 0.665 | -7.3% |
+| moving average (8 weeks) | 0.655 | 0.670 | -7.2% |
+| TSB | 0.663 | 0.694 | -5.4% |
+| naive | 0.798 | 0.810 | -4.9% |
+| SBA | 0.825 | 0.821 | +7.1% |
+| Croston | 0.845 | 0.838 | +12.8% |
+| seasonal naive | 1.088 | 1.150 | +39.4% |
+
+**Inventory.** Each method drives the same order-up-to policy. To actually serve 90% of units from stock:
+
+| method | average inventory value needed |
+|---|---:|
+| LightGBM | 280,814 |
+| best model per class | 303,652 |
+| moving average | 312,460 |
+| TSB | 320,431 |
+| SBA | 389,106 |
+| seasonal naive | 464,778 |
+
+What the run shows:
+
+1. **Better forecasts mean less stock, and the gap is bigger in stock than in WAPE.** LightGBM's WAPE is 4% lower
+   than the moving average's, but it needs about 10% less inventory for a 90% fill rate, and about 28% less than SBA.
+2. **Most SKUs here are erratic, not intermittent.** 323 of 500 SKUs are erratic, 93 smooth, 78 lumpy and only 6
+   intermittent, because many customers are wholesalers who order often but in very different sizes.
+3. **Croston and SBA over-forecast lumpy items badly** (bias +263% and +245% on the lumpy class), so they need the
+   most stock. TSB, which decays when an item stops selling, does much better on the same items.
+4. **Seasonal naive is the worst forecast** (WAPE 1.09, bias +39%). With only one previous year, last year's
+   Christmas peak and one-off big orders get copied forward.
+5. **Picking a model per class on early origins did not beat one global model.** The selector chose the moving
+   average for erratic SKUs on the first 12 origins, but LightGBM was better on the later ones.
+6. **The target service level is not what you get.** At a 95% target, LightGBM reached an 88.4% fill rate. The
+   z x sigma safety stock assumes normal errors, which is optimistic for erratic and lumpy demand. Reading the
+   frontier chart at the fill rate you need is safer than trusting the target.
+
 
 The full tables and charts are in [results/summary.md](results/summary.md), and every number is also in
 [results/metrics.json](results/metrics.json).
