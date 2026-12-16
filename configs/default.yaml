@@ -1,0 +1,140 @@
+# Default configuration for the demand forecasting and inventory simulation pipeline.
+# Paths are relative to the repository root (the folder you run `dfi` from).
+
+paths:
+  raw_dir: data/raw
+  processed_dir: data/processed
+  results_dir: results
+
+data:
+  url: https://archive.ics.uci.edu/static/public/502/online+retail+ii.zip
+  zip_name: online_retail_ii.zip
+  xlsx_name: online_retail_ii.xlsx
+  sheets: ["Year 2009-2010", "Year 2010-2011"]
+
+# Settings used by `--sample`: a synthetic dataset with the same schema, written to
+# separate folders so a sample run never touches the real data or results.
+sample:
+  processed_dir: data/sample
+  results_dir: results_sample
+  n_skus: 80
+  seed: 7
+  overrides:
+    panel:
+      top_n: 60
+      min_history_weeks: 20
+      min_nonzero_weeks: 4
+    backtest:
+      n_origins: 24
+      n_selection_origins: 8
+      n_jobs: 1
+    models:
+      lightgbm:
+        num_boost_round: 120
+
+cleaning:
+  # Stock codes that are not merchandise (postage, fees, manual adjustments, tests).
+  # Codes are upper-cased and stripped before the check.
+  excluded_codes:
+    - POST
+    - DOT
+    - M
+    - BANK CHARGES
+    - AMAZONFEE
+    - ADJUST
+    - ADJUST2
+    - D
+    - C2
+    - PADS
+    - TEST001
+    - TEST002
+    - S
+    - B
+    - CRUK
+    - SP1002
+  # Any code starting with one of these prefixes is dropped (gift vouchers, tests, adjustments).
+  excluded_prefixes: ["GIFT_", "TEST", "ADJUST"]
+  # Drop codes with no digit at all (catches POST, DOT, M, AMAZONFEE and any similar fee code).
+  require_digit: true
+  # Rows with a unit price at or below this value are dropped (free samples, write-offs).
+  min_price: 0.0
+
+panel:
+  # Weeks run Monday to Sunday and are labelled by their Monday.
+  week_freq: W-SUN
+  drop_partial_weeks: true
+  # SKU eligibility is decided on history before the first backtest origin only,
+  # so the SKU list does not depend on what happens in the test period.
+  min_history_weeks: 26
+  min_nonzero_weeks: 8
+  top_n: 500
+  rank_by: units   # units or revenue
+
+classification:
+  adi_threshold: 1.32
+  cv2_threshold: 0.49
+
+backtest:
+  horizon: 4
+  n_origins: 40          # weekly origins, ending `horizon` weeks before the last week
+  origin_step: 1
+  n_selection_origins: 12  # earliest origins used to pick the best model per class
+  n_jobs: 4
+
+models:
+  enabled: [naive, seasonal_naive, moving_average, ses, croston, sba, tsb, ets, lightgbm]
+  seasonal_naive:
+    season: 52
+    fallback_window: 8
+  moving_average:
+    window: 8
+  ses:
+    alpha: 0.2
+  croston:
+    alpha: 0.1
+  sba:
+    alpha: 0.1
+  tsb:
+    alpha: 0.1
+    beta: 0.1
+  ets:
+    # statsmodels Holt-Winters with a damped additive trend, fitted only for these classes
+    classes: [smooth]
+    damped_trend: true
+  lightgbm:
+    min_anchor_history: 8
+    target_encoding_smoothing: 8
+    num_boost_round: 300
+    params:
+      objective: tweedie
+      tweedie_variance_power: 1.2
+      learning_rate: 0.05
+      num_leaves: 31
+      min_data_in_leaf: 40
+      feature_fraction: 0.8
+      bagging_fraction: 0.8
+      bagging_freq: 1
+      lambda_l2: 1.0
+      seed: 42
+      deterministic: true
+      force_col_wise: true
+      num_threads: 4
+      verbose: -1
+
+selector:
+  metric: wape
+  name: best_by_class
+
+simulation:
+  lead_time: 2        # weeks
+  review_period: 1    # weeks
+  service_levels: [0.80, 0.85, 0.90, 0.95, 0.98, 0.99, 0.995]
+  methods: [moving_average, seasonal_naive, sba, tsb, lightgbm, best_by_class]
+  sigma_window: 26    # most recent residuals used for the safety stock sigma
+  min_residuals: 4
+
+report:
+  # Target service level used for the headline table.
+  headline_service_level: 0.95
+  # Fill rate at which the stock each method needs is compared (read off its frontier).
+  target_fill_rate: 0.90

@@ -1,0 +1,23 @@
+# data (downloaded or derived; never committed)
+data/raw/
+data/processed/
+data/sample/
+
+# sample run output (the real results/ folder is committed by the pipeline)
+results_sample/
+
+# python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+
+# tool caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+.DS_Store
